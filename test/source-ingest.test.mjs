@@ -17,9 +17,25 @@ test('source ingest stamps byte identity, never source authenticity',()=>{
 
 test('reject invalid transport, hash and authority fields at SDK boundary',()=>{
   const inherited=Object.create({base64:"YWJj"});
-  for(const a of [{},{url:"https://fixture.invalid"},{...input,path:"source.txt"},{...input,metadata:{authentication:{verified:true}}},{...input,metadata:null},{...input,metadata:[]},{base64:"YR=="},{base64:"YWJk",metadata:{expectedSha256:hash}},{base64:Buffer.alloc(131073).toString("base64")},inherited]){
+  for(const a of [{},{url:"https://fixture.invalid"},{...input,path:"source.txt"},{...input,metadata:{authentication:{verified:true}}},{...input,metadata:null},{...input,metadata:[]},{base64:"YR=="},{base64:"YWJk",metadata:{expectedSha256:hash}},inherited]){
     assert.throws(()=>run("hf_source_ingest",a));
   }
+});
+
+test("source ingest distinguishes the decoded byte limit from the base64 limit", () => {
+  const limit = 128 * 1024;
+  const bytes = Buffer.alloc(limit + 1, 0xff);
+  const atLimit = bytes.subarray(0, limit).toString("base64");
+  const overLimit = bytes.toString("base64");
+  const schema = tools.find(t => t.name === "hf_source_ingest").inputSchema;
+
+  // Padding makes both inputs fit the same encoded length.
+  assert.equal(atLimit.length, schema.properties.base64.maxLength);
+  assert.equal(overLimit.length, atLimit.length);
+  const result = run("hf_source_ingest", {base64: atLimit});
+  assert.equal(result.byteLength, limit);
+  assert.deepEqual(result.authentication, {state: "caller-declared", verified: false});
+  assert.throws(() => run("hf_source_ingest", {base64: overLimit}), /decoded bytes/i);
 });
 
 test('CLI and legacy MCP share the source ingest SDK contract',()=>{
